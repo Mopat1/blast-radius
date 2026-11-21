@@ -1,7 +1,8 @@
 # BlastRadius
+  MAJOR UPDATE IN PROGRESS; TRY THE LIVE APP LATER.
 
 > **Know what breaks before you merge.**
->  MAJOR UPDATE IN PROGRESS; TRY THE LIVE APP LATER.
+
 
 [![CI](https://github.com/Mopat1/blast-radius/actions/workflows/ci.yml/badge.svg)](https://github.com/Mopat1/blast-radius/actions)
 **Live app:** [https://blast-radius-nwtn.onrender.com](https://blastradiuscloud.netlify.app/) · try the demo button, no signup.
