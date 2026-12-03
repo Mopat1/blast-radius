@@ -1,141 +1,157 @@
-"""API tests for BlastRadius Cloud using FastAPI's TestClient."""
-import os, tempfile, time
-os.environ["BLASTRADIUS_DB"] = "sqlite:///" + tempfile.mktemp(suffix=".db")
+"""Functional API tests for BlastRadius Cloud."""
+import time
 
-from pathlib import Path
-from fastapi.testclient import TestClient
-import pytest
-
-from server.main import app
-from server.analysis import run_analysis
-
-SHOP = str(Path(__file__).parent.parent / "examples" / "shop")
-client = TestClient(app)
+from conftest import SHOP
 
 
-@pytest.fixture(scope="module")
-def token():
-    r = client.post("/auth/register", json={"email": "t@t.com", "password": "secret123"})
+def _wait_ready(s, repo_id, timeout=10):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        repo = next(r for r in s.get("/api/repos").json() if r["id"] == repo_id)
+        if repo["status"] in ("ready", "failed"):
+            return repo
+        time.sleep(0.1)
+    raise AssertionError("analysis did not finish")
+
+
+def _add_shop(s, name="shop"):
+    r = s.post("/api/repos", json={"name": name, "source": SHOP})
+    assert r.status_code == 201, r.text
+    repo = _wait_ready(s, r.json()["id"])
+    assert repo["status"] == "ready", repo
+    return repo["id"]
+
+
+def test_register_sets_httponly_cookie_and_hides_token(make_client):
+    c = make_client()
+    r = c.post("/api/auth/register", json={"email": "Cookie@Example.com", "password": "correct-horse-42"})
     assert r.status_code == 201
-    return r.json()["token"]
+    body = r.json()
+    assert body["email"] == "cookie@example.com"          # normalized
+    assert "token" not in body and body["csrf"]
+    cookie = r.headers["set-cookie"]
+    assert "br_session=" in cookie and "HttpOnly" in cookie and "Path=/api" in cookie
+    assert "samesite=lax" in cookie.lower()
 
 
-def auth(token):
-    return {"Authorization": f"Bearer {token}"}
-
-
-def test_register_duplicate(token):
-    r = client.post("/auth/register", json={"email": "t@t.com", "password": "secret123"})
+def test_register_duplicate(signup, make_client):
+    signup("dup@example.com")
+    r = make_client().post("/api/auth/register",
+                           json={"email": "dup@example.com", "password": "correct-horse-42"})
     assert r.status_code == 409
 
 
-def test_login_wrong_password(token):
-    r = client.post("/auth/login", json={"email": "t@t.com", "password": "nope!!"})
-    assert r.status_code == 401
+def test_login_and_me(signup, make_client):
+    signup("me@example.com")
+    c = make_client()
+    assert c.post("/api/auth/login", json={"email": "me@example.com", "password": "wrong-pass-1"}).status_code == 401
+    r = c.post("/api/auth/login", json={"email": "ME@example.com", "password": "correct-horse-42"})
+    assert r.status_code == 200
+    me = c.get("/api/auth/me").json()
+    assert me["email"] == "me@example.com" and me["csrf"] == r.json()["csrf"]
 
 
-def test_repos_require_auth():
-    assert client.get("/repos").status_code == 401
+def test_repos_require_auth(make_client):
+    assert make_client().get("/api/repos").status_code == 401
 
 
-def test_repo_lifecycle(token):
-    r = client.post("/repos", json={"name": "shop", "source": SHOP}, headers=auth(token))
-    assert r.status_code == 201
-    repo_id = r.json()["id"]
+def test_repo_lifecycle(signup):
+    s = signup()
+    rid = _add_shop(s)
 
-    # TestClient runs background tasks after response; poll for ready
-    for _ in range(20):
-        status = client.get("/repos", headers=auth(token)).json()[0]["status"]
-        if status == "ready":
-            break
-        time.sleep(0.2)
-    assert status == "ready"
-
-    # impact via API
-    r = client.get(f"/repos/{repo_id}/impact", params={"target": "calc_tax"}, headers=auth(token))
-    d = r.json()
+    d = s.get(f"/api/repos/{rid}/impact", params={"target": "calc_tax"}).json()
     assert d["risk_level"] == "HIGH"
     assert "endpoint:POST /checkout" in d["affected_endpoints"]
 
-    # search
-    r = client.get(f"/repos/{repo_id}/search", params={"q": "charge"}, headers=auth(token))
-    assert any("payments.charge" in h["id"] for h in r.json()["results"])
+    hits = s.get(f"/api/repos/{rid}/search", params={"q": "charge"}).json()["results"]
+    assert any("payments.charge" in h["id"] for h in hits)
 
-    # graph
-    g = client.get(f"/repos/{repo_id}/graph", headers=auth(token)).json()
+    g = s.get(f"/api/repos/{rid}/graph").json()
     assert g["language"] == "python" and len(g["nodes"]) > 10
 
-    # delete
-    assert client.delete(f"/repos/{repo_id}", headers=auth(token)).status_code == 204
+    hs = s.get(f"/api/repos/{rid}/hotspots").json()["hotspots"]
+    assert hs and hs[0]["risk"] >= hs[-1]["risk"]
+    assert any("calc_tax" in h["id"] for h in hs)
+
+    assert s.post(f"/api/repos/{rid}/analyze").status_code == 200
+    _wait_ready(s, rid)
+    assert s.delete(f"/api/repos/{rid}").status_code == 204
+    assert s.get(f"/api/repos/{rid}/graph").status_code == 404
 
 
-def test_failed_analysis_surfaces_error(token):
-    r = client.post("/repos", json={"name": "bad", "source": "/does/not/exist"}, headers=auth(token))
-    repo_id = r.json()["id"]
-    run_analysis(repo_id)
-    repos = client.get("/repos", headers=auth(token)).json()
-    bad = next(x for x in repos if x["id"] == repo_id)
-    assert bad["status"] == "failed" and "Not a directory" in bad["error"]
+def test_invalid_source_rejected_at_creation(signup):
+    s = signup()
+    r = s.post("/api/repos", json={"name": "bad", "source": "/does/not/exist"})
+    assert r.status_code == 422
+    assert "does not exist" in r.json()["detail"]
 
 
-def test_hotspots(token):
-    r = client.post("/repos", json={"name": "shop2", "source": SHOP}, headers=auth(token))
-    repo_id = r.json()["id"]
-    for _ in range(20):
-        if client.get("/repos", headers=auth(token)).json()[-1]["status"] == "ready":
-            break
-        time.sleep(0.2)
-    d = client.get(f"/repos/{repo_id}/hotspots", headers=auth(token)).json()
-    hs = d["hotspots"]
-    assert hs and hs[0]["risk"] >= hs[-1]["risk"]          # sorted desc
-    assert any("calc_tax" in h["id"] for h in hs)          # known hottest symbol present
+def test_layout_roundtrip(signup):
+    s = signup()
+    rid = _add_shop(s)
+    assert s.get(f"/api/repos/{rid}/layout").json()["layout"] is None
+    snap = {"positions": {"a": {"x": 1, "y": 2}}, "expanded": ["app"]}
+    assert s.put(f"/api/repos/{rid}/layout", json={"layout": snap}).json() == {"ok": True}
+    assert s.get(f"/api/repos/{rid}/layout").json()["layout"] == snap
 
 
-def test_health():
-    assert client.get("/health").json()["status"] == "ok"
+def test_explain_unconfigured_returns_503(signup):
+    s = signup()
+    rid = _add_shop(s)
+    r = s.post(f"/api/repos/{rid}/explain", json={"target": "calc_tax"})
+    assert r.status_code == 503
 
 
-def test_health():
-    assert client.get("/health").json()["status"] == "ok"
+def test_demo_is_read_only(make_client):
+    from conftest import Session
+    c = make_client()
+    r = c.post("/api/auth/demo")
+    assert r.status_code == 200 and r.json()["demo"] is True
+    s = Session(c, r.json()["csrf"])
+    repos = s.get("/api/repos").json()
+    assert any(x["name"] == "click-demo" for x in repos)
+    assert s.post("/api/repos", json={"name": "evil", "source": SHOP}).status_code == 403
+    rid = repos[0]["id"]
+    assert s.delete(f"/api/repos/{rid}").status_code == 403
+    assert s.put(f"/api/repos/{rid}/layout", json={"layout": {}}).status_code == 403
+    # demo password login is impossible
+    assert c.post("/api/auth/login", json={"email": "demo@blastradius.dev", "password": "anything1"}).status_code == 401
 
 
-def test_demo_login():
-    d = client.post("/auth/demo").json()
-    assert d["email"] == "demo@blastradius.dev"
-    repos = client.get("/repos", headers=auth(d["token"])).json()
-    assert any(r["name"] == "click-demo" for r in repos)
-    # idempotent: second call reuses the same account/repo
-    d2 = client.post("/auth/demo").json()
-    assert client.get("/repos", headers=auth(d2["token"])).json()[0]["name"] == "click-demo"
+def test_logout_revokes_session(signup):
+    s = signup()
+    old_cookie = s.c.cookies.get("br_session")
+    assert s.post("/api/auth/logout").status_code == 204
+    s.c.cookies.set("br_session", old_cookie, path="/api")
+    assert s.get("/api/repos").status_code == 401
 
 
-def test_layout_roundtrip(token):
-    r = client.post("/repos", json={"name": "shop3", "source": SHOP}, headers=auth(token))
-    repo_id = r.json()["id"]
-    assert client.get(f"/repos/{repo_id}/layout", headers=auth(token)).json()["layout"] is None
-    snap = {"positions": {"a": {"x": 1, "y": 2}}, "expanded": ["app"], "limit": "400"}
-    assert client.put(f"/repos/{repo_id}/layout", json={"layout": snap},
-                      headers=auth(token)).json() == {"ok": True}
-    assert client.get(f"/repos/{repo_id}/layout", headers=auth(token)).json()["layout"] == snap
+def test_delete_account(signup):
+    s = signup("bye@example.com")
+    assert s.delete("/api/auth/me", json={"password": "wrong-password"}).status_code == 403
+    assert s.delete("/api/auth/me", json={"password": "correct-horse-42"}).status_code == 204
+    r = s.c.post("/api/auth/login", json={"email": "bye@example.com", "password": "correct-horse-42"})
+    assert r.status_code == 401
 
 
-def test_explain_unconfigured_returns_503(token, monkeypatch):
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    for _ in range(20):
-        repos = client.get("/repos", headers=auth(token)).json()
-        ready = [x for x in repos if x["status"] == "ready"]
-        if ready:
-            break
-        time.sleep(0.2)
-    r = client.post(f"/repos/{ready[0]['id']}/explain", json={"target": "calc_tax"},
-                    headers=auth(token))
-    assert r.status_code == 503 and "GEMINI_API_KEY" in r.json()["detail"]
+def test_repo_quota(signup, monkeypatch):
+    import dataclasses
 
-
-def test_sample_repo_seeded_on_register(monkeypatch):
     import server.main as sm
-    monkeypatch.setattr(sm, "SAMPLE_REPO", SHOP)
-    d = client.post("/auth/register",
-                    json={"email": "seed@t.com", "password": "secret123"}).json()
-    repos = client.get("/repos", headers=auth(d["token"])).json()
-    assert any(r["name"] == "blastradius (sample)" for r in repos)
+    monkeypatch.setattr(sm, "settings", dataclasses.replace(sm.settings, max_repos_per_user=1))
+    s = signup()
+    _add_shop(s, "one")
+    r = s.post("/api/repos", json={"name": "two", "source": SHOP})
+    assert r.status_code == 409
+
+
+def test_health_and_meta(make_client):
+    c = make_client()
+    h = c.get("/health").json()
+    assert h["status"] == "ok" and h["db"] == "up"
+    assert c.get("/api/meta").json()["ai"] is False
+
+
+def test_unknown_api_route_is_json_404(make_client):
+    r = make_client().get("/api/nope")
+    assert r.status_code == 404 and r.json()["detail"]

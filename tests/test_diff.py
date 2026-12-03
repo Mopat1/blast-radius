@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from blastradius import diff_impact, changed_ranges, to_markdown
+from blastradius import changed_ranges, diff_impact, to_markdown
 
 SHOP = Path(__file__).parent.parent / "examples" / "shop"
 

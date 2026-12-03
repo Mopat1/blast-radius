@@ -8,10 +8,9 @@ This is the architectural seam that makes the engine language-agnostic:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
-from enum import Enum
-from typing import Optional
 import json
+from dataclasses import asdict, dataclass, field
+from enum import Enum
 
 
 class NodeKind(str, Enum):
@@ -88,7 +87,7 @@ class IRDocument:
         return json.dumps(self.to_dict(), indent=indent)
 
     @classmethod
-    def from_dict(cls, data: dict) -> "IRDocument":
+    def from_dict(cls, data: dict) -> IRDocument:
         doc = cls(language=data["language"], root=data["root"])
         for n in data["nodes"]:
             doc.add_node(IRNode(

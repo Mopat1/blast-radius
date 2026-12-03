@@ -1,0 +1,29 @@
+# Render Blueprint — infrastructure as code for BlastRadius Cloud.
+# Secrets are marked `sync: false`: Render asks for them in the dashboard,
+# so they never live in this repository.
+services:
+  - type: web
+    name: blast-radius
+    runtime: python
+    plan: free
+    buildCommand: ./render-build.sh
+    startCommand: uvicorn server.main:app --host 0.0.0.0 --port $PORT --no-server-header
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: "3.13"
+      - key: NODE_VERSION
+        value: "22"
+      - key: BLASTRADIUS_SECRET
+        generateValue: true
+      - key: BLASTRADIUS_DB
+        sync: false
+      - key: BLASTRADIUS_ALLOWED_HOSTS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BLASTRADIUS_DEMO_REPO
+        value: https://github.com/pallets/click

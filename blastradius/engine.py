@@ -5,12 +5,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 
 import networkx as nx
 
-from .ir import IRDocument, NodeKind, EdgeKind
-
+from .ir import EdgeKind, IRDocument, NodeKind
 
 # ----------------------------------------------------------------------
 # Graph builder
@@ -51,6 +50,8 @@ class ImpactReport:
     call_depth: int = 0
     risk_score: float = 0.0
     risk_level: str = "LOW"
+    depths: dict[str, int] = field(default_factory=dict)          # caller -> hops from target
+    risk_breakdown: dict[str, float] = field(default_factory=dict)  # weighted contribution per factor
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -83,7 +84,9 @@ class BlastEngine:
             raise KeyError(f"Node not found in graph: {target!r}")
 
         # 1. Upstream impact: everything that (transitively) CALLS the target.
-        callers, depth = self._upstream(target)
+        hops = self._upstream(target)
+        callers = set(hops)
+        depth = max(hops.values(), default=0)
 
         affected = {target, *callers}
 
@@ -111,14 +114,14 @@ class BlastEngine:
             coupled = [p["file"] for p in coupling.get(own_file, [])
                        if p["file"] not in seen and p["file"] != own_file]
 
-        n_callers, n_eps, n_tests = len(callers), len(endpoints), len(tests)
-        risk = round(
-            WEIGHTS["callers"] * n_callers
-            + WEIGHTS["endpoints"] * n_eps
-            + WEIGHTS["tests"] * n_tests
-            + WEIGHTS["depth"] * depth
-            + WEIGHTS["coupled"] * len(coupled), 2,
-        )
+        breakdown = {
+            "callers": WEIGHTS["callers"] * len(callers),
+            "endpoints": WEIGHTS["endpoints"] * len(endpoints),
+            "tests": WEIGHTS["tests"] * len(tests),
+            "depth": WEIGHTS["depth"] * depth,
+            "coupled": WEIGHTS["coupled"] * len(coupled),
+        }
+        risk = round(sum(breakdown.values()), 2)
 
         return ImpactReport(
             target=target,
@@ -130,26 +133,28 @@ class BlastEngine:
             call_depth=depth,
             risk_score=risk,
             risk_level=_level(risk),
+            depths=dict(sorted(hops.items())),
+            risk_breakdown={k: round(v, 2) for k, v in breakdown.items()},
         )
 
     # -- internals -------------------------------------------------------
 
-    def _upstream(self, target: str) -> tuple[set[str], int]:
-        """BFS over reversed CALLS edges: who breaks if `target` changes."""
-        visited: set[str] = set()
+    def _upstream(self, target: str) -> dict[str, int]:
+        """BFS over reversed CALLS edges: who breaks if `target` changes.
+        Returns each transitive caller with its shortest hop distance."""
+        hops: dict[str, int] = {}
         frontier = {target}
         depth = 0
         while frontier:
+            depth += 1
             nxt: set[str] = set()
             for node in frontier:
                 for src, _, data in self.g.in_edges(node, data=True):
-                    if data.get("kind") == EdgeKind.CALLS.value and src not in visited and src != target:
-                        visited.add(src)
+                    if data.get("kind") == EdgeKind.CALLS.value and src not in hops and src != target:
+                        hops[src] = depth
                         nxt.add(src)
-            if nxt:
-                depth += 1
             frontier = nxt
-        return visited, depth
+        return hops
 
 
 def _level(risk: float) -> str:
