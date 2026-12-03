@@ -1,11 +1,12 @@
 # BlastRadius
-  MAJOR UPDATE IN PROGRESS; TRY THE LIVE APP LATER.
 
 > **Know what breaks before you merge.**
 
-
 [![CI](https://github.com/Mopat1/blast-radius/actions/workflows/ci.yml/badge.svg)](https://github.com/Mopat1/blast-radius/actions)
-**Live app:** [https://blast-radius-nwtn.onrender.com](https://blastradiuscloud.netlify.app/) · try the demo button, no signup.
+
+**Live app:** [blast-radius-nwtn.onrender.com](https://blast-radius-nwtn.onrender.com) (try the demo, no signup) ·
+**Website:** [blastradiuscloud.netlify.app](https://blastradiuscloud.netlify.app/) ·
+**Security:** [SECURITY.md](SECURITY.md)
 
 BlastRadius parses your codebase into a dependency graph and computes the
 **blast radius** of any change: affected functions, API endpoints, the
@@ -28,8 +29,11 @@ second.
 ## Install
 
 ```bash
-pip install -e .
+pip install git+https://github.com/Mopat1/blast-radius
+# or, from a clone:  pip install -e .
 ```
+
+> The PyPI name `blastradius` belongs to an unrelated Terraform tool — don't `pip install blastradius`.
 
 ## Usage
 
@@ -203,38 +207,70 @@ risk = 0.4*callers + 0.3*endpoints + 0.2*tests + 0.1*depth + 0.15*hidden_deps
 BlastRadius Cloud computes coupling during analysis (clones now keep 300
 commits of history) and shows hidden dependencies in the impact panel.
 
-## BlastRadius Cloud (Milestone 2)
+## BlastRadius Cloud
 
-A FastAPI backend + single-page dashboard on top of the engine.
+A FastAPI backend plus a React dashboard, served from one origin.
+
+```
+web/       React + TypeScript + Cytoscape dashboard (Vite)  ->  web/dist
+server/    FastAPI API under /api, serves web/dist for everything else
+```
+
+The dashboard draws the call graph, and clicking any symbol shows its blast
+radius as **hop rings**: the change at the center, direct callers on the first
+ring, callers of callers further out, with tests and endpoints marked. The
+panel explains the risk score factor by factor, lists callers grouped by
+distance, and gives a ready-to-copy `pytest` command for exactly the affected
+tests.
+
+### Run locally
 
 ```bash
 pip install -e ".[server,dev]"
-uvicorn server.main:app --reload
+cp .env.example .env                 # optional; defaults work for development
+cd web && npm ci && npm run build && cd ..
+uvicorn server.main:app --reload     # http://localhost:8000
 ```
 
-Open **http://localhost:8000** — create an account, add a repository
-(git URL or local path), and it's analyzed in the background. Click any
-node in the graph to detonate its blast radius; the impact panel shows
-risk score, affected functions, endpoints, and tests.
+For frontend work, run `npm run dev` in `web/` (proxies `/api` to :8000).
+API docs are at `/api/docs` in development and disabled in production.
 
-Interactive API docs at **http://localhost:8000/docs**.
+### Deploy (Render + Neon)
+
+1. Create a free Postgres project on [Neon](https://neon.tech) and copy the **pooled** connection string.
+2. On Render: Build Command `./render-build.sh`, Start Command
+   `uvicorn server.main:app --host 0.0.0.0 --port $PORT --no-server-header`, Health Check Path `/health`.
+3. Environment (set in the Render dashboard, never in code):
+
+| Variable | Value |
+|---|---|
+| `ENV` | `production` |
+| `BLASTRADIUS_SECRET` | 48+ random characters (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+| `BLASTRADIUS_DB` | your Neon pooled connection string |
+| `BLASTRADIUS_ALLOWED_HOSTS` | `blast-radius-nwtn.onrender.com` |
+| `PYTHON_VERSION` / `NODE_VERSION` | `3.13` / `22` |
+| `GEMINI_API_KEY` | optional, enables AI reviewer notes |
+
+`render.yaml` describes the same setup as a Blueprint. The service starts even
+if the database is unreachable: `/health` reports `"db": "down"` and the API
+answers 503 until it recovers, instead of crash-looping.
 
 ### API
 
+All routes are under `/api` and use a session cookie (browser) or a bearer token.
+
 | Method | Route | Purpose |
 |---|---|---|
-| POST | `/auth/register`, `/auth/login` | JWT auth |
-| GET/POST/DELETE | `/repos` | repository management |
-| POST | `/repos/{id}/analyze` | re-run background analysis |
-| GET | `/repos/{id}/graph` | full IR graph as JSON |
-| GET | `/repos/{id}/impact?target=fn` | blast radius report |
-| GET | `/repos/{id}/search?q=` | node search |
+| POST | `/auth/register`, `/auth/login`, `/auth/demo`, `/auth/logout` | sessions |
+| GET / DELETE | `/auth/me` | current session / delete account and data |
+| GET / POST | `/repos` | list / add a public repository |
+| POST / DELETE | `/repos/{id}/analyze`, `/repos/{id}` | re-map / remove |
+| GET | `/repos/{id}/graph`, `/impact?target=`, `/hotspots`, `/search?q=` | analysis results |
+| POST | `/repos/{id}/explain` | AI reviewer note (rate limited) |
 
-### MVP infrastructure choices (and swap points)
+### Security
 
-| MVP | Production swap |
-|---|---|
-| SQLite | PostgreSQL (change `BLASTRADIUS_DB`) |
-| FastAPI BackgroundTasks | Celery + Redis (same job function) |
-| Graph JSON in SQL | Neo4j |
-| Canvas force layout | React Flow / Next.js dashboard |
+Argon2id passwords, HttpOnly cookie sessions with CSRF protection, rate limiting
+and lockout, strict CSP, SSRF-safe cloning of allowlisted public repositories,
+read-only demo, log redaction, and secret scanning in CI. Details and the
+reporting process are in [SECURITY.md](SECURITY.md).

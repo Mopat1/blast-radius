@@ -18,11 +18,11 @@ analysis cannot see — not just what it can.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .parser.python_parser import PythonParser
 from .ir import EdgeKind
+from .parser.python_parser import PythonParser
 
 
 @dataclass
