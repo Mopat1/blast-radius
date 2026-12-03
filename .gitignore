@@ -11,3 +11,18 @@ blastradius-graph.json
 .env
 .env.*
 !.env.example
+
+# Never commit secrets or local data
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+*.p12
+secrets/
+credentials*.json
+
+# Frontend
+web/node_modules/
+web/dist/
+web/.vite/

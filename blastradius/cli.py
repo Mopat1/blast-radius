@@ -12,9 +12,8 @@ import sys
 
 import click
 
+from .engine import BlastEngine, build_graph
 from .parser.python_parser import PythonParser
-from .engine import build_graph, BlastEngine
-from .ir import NodeKind
 
 BLAST = click.style("●", fg="red")
 SAFE = click.style("●", fg="blue")

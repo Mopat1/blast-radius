@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from blastradius import PythonParser, build_graph, BlastEngine, NodeKind
+from blastradius import BlastEngine, NodeKind, PythonParser, build_graph
 
 SHOP = Path(__file__).parent.parent / "examples" / "shop"
 

@@ -18,8 +18,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .engine import WEIGHTS, BlastEngine, ImpactReport, _level, build_graph
 from .parser.python_parser import PythonParser
-from .engine import build_graph, BlastEngine, ImpactReport, WEIGHTS, _level
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 

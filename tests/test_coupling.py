@@ -5,8 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from blastradius import (compute_coupling, coupling_map, PythonParser,
-                         build_graph, BlastEngine, diff_impact, to_markdown)
+from blastradius import (
+    BlastEngine,
+    PythonParser,
+    build_graph,
+    compute_coupling,
+    coupling_map,
+    diff_impact,
+    to_markdown,
+)
 
 SHOP = Path(__file__).parent.parent / "examples" / "shop"
 
