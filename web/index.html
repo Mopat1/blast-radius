@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="See what breaks before you merge: map a Python repository and trace the blast radius of any change." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Cytoscape injects an inline <style> unless an element with this id exists.
+         The placeholder keeps the strict CSP (style-src 'self') intact; the rule it
+         would add lives in app.css instead. -->
+    <meta id="__________cytoscape_stylesheet" name="cytoscape-css" content="app.css" />
+    <title>BlastRadius</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>BlastRadius needs JavaScript to draw dependency graphs.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

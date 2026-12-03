@@ -15,7 +15,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from ..ir import IRDocument, IRNode, IREdge, NodeKind, EdgeKind
+from ..ir import EdgeKind, IRDocument, IRNode, NodeKind
 
 # Decorator attribute names that indicate an HTTP endpoint (FastAPI / Flask style)
 _HTTP_METHODS = {"get", "post", "put", "delete", "patch", "route", "websocket"}
@@ -23,9 +23,13 @@ _HTTP_METHODS = {"get", "post", "put", "delete", "patch", "route", "websocket"}
 _SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", "build", "dist"}
 
 
+MAX_FILE_BYTES = 1_000_000   # skip generated/minified giants
+
+
 class PythonParser:
-    def __init__(self, root: str | Path):
+    def __init__(self, root: str | Path, max_files: int | None = None):
         self.root = Path(root).resolve()
+        self.max_files = max_files
         self.doc = IRDocument(language="python", root=str(self.root))
         # qualified name -> IRNode, for resolution
         self._defs: dict[str, IRNode] = {}
@@ -41,8 +45,11 @@ class PythonParser:
     def parse(self) -> IRDocument:
         py_files = [
             p for p in sorted(self.root.rglob("*.py"))
-            if not any(part in _SKIP_DIRS for part in p.parts)
+            if not any(part in _SKIP_DIRS for part in p.relative_to(self.root).parts)
+            and self._safe_file(p)
         ]
+        if self.max_files is not None and len(py_files) > self.max_files:
+            raise ValueError(f"Repository has more than {self.max_files} Python files.")
         trees: list[tuple[str, Path, ast.Module]] = []
 
         # Pass 1: declarations
@@ -50,13 +57,13 @@ class PythonParser:
             module_qname = self._module_name(path)
             try:
                 tree = ast.parse(path.read_text(encoding="utf-8"))
-            except SyntaxError:
+            except (SyntaxError, UnicodeDecodeError, ValueError, RecursionError, MemoryError):
                 continue
             trees.append((module_qname, path, tree))
             self._collect_declarations(module_qname, path, tree)
 
         # Pass 2: references (calls)
-        for module_qname, path, tree in trees:
+        for module_qname, _path, tree in trees:
             self._collect_calls(module_qname, tree)
         self._resolve_calls()
 
@@ -65,6 +72,17 @@ class PythonParser:
     # ------------------------------------------------------------------
     # Pass 1
     # ------------------------------------------------------------------
+
+    def _safe_file(self, path: Path) -> bool:
+        """Never follow symlinks out of the repo, never read huge files."""
+        try:
+            if path.is_symlink() or not path.is_file():
+                return False
+            if not path.resolve().is_relative_to(self.root):
+                return False
+            return path.stat().st_size <= MAX_FILE_BYTES
+        except OSError:
+            return False
 
     def _module_name(self, path: Path) -> str:
         rel = path.relative_to(self.root).with_suffix("")
