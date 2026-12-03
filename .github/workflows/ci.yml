@@ -41,7 +41,7 @@ jobs:
           BR_TEST_DB: postgresql://ci@localhost:5432/blastradius
         run: pytest -q
       - name: Call-resolution benchmark
-        run: blastradius eval benchmarks
+        run: blastradius eval benchmarks --markdown >> "$GITHUB_STEP_SUMMARY"
       - name: Dependency audit
         run: pip-audit --skip-editable
 
