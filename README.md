@@ -164,13 +164,16 @@ parameters), which no purely static analyzer resolves. The suite runs in
 CI on every push, and building it immediately caught a real parser bug
 (nested function definitions were not being registered).
 
-## AI review notes (Milestone 6, powered by Gemini)
+## AI review notes
 
-With `GEMINI_API_KEY` set on the server, every impact report gets an
-**✨ explain** button: the impact data (never your raw code) is sent to
-Gemini, which writes a reviewer-style note — what realistically breaks,
-why the risk is at this level, which tests and hidden dependencies to
-check. Without the key the feature degrades gracefully (503).
+Every impact report has an **Explain** button that writes a reviewer-style
+note: what realistically breaks, why the risk is at this level, which tests
+and hidden dependencies to check. Only the impact data is sent, never your
+code. Providers are tried in order — Groq (`GROQ_API_KEY`), any
+OpenAI-compatible API (`AI_API_KEY` + `AI_BASE_URL` + `AI_MODEL`), then Gemini
+(`GEMINI_API_KEY`) — and if none is configured or reachable the note is
+written from the impact data without AI, so the button never disappears.
+The note says which source wrote it.
 
 The note opens in a focused modal with structured sections (summary,
 risk, tests first, watch out), a copy button, and Esc to dismiss.
@@ -249,7 +252,8 @@ API docs are at `/api/docs` in development and disabled in production.
 | `BLASTRADIUS_DB` | your Neon pooled connection string |
 | `BLASTRADIUS_ALLOWED_HOSTS` | `blast-radius-nwtn.onrender.com` |
 | `PYTHON_VERSION` / `NODE_VERSION` | `3.13` / `22` |
-| `GEMINI_API_KEY` | optional, enables AI reviewer notes |
+| `GROQ_API_KEY` | optional, AI reviewer notes via Groq (free tier) |
+| `GEMINI_API_KEY` | optional, Gemini as a second AI provider |
 
 `render.yaml` describes the same setup as a Blueprint. The service starts even
 if the database is unreachable: `/health` reports `"db": "down"` and the API

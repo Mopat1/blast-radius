@@ -66,8 +66,15 @@ class Settings:
     # features
     demo_repo: str
     sample_repo: str
+    # AI providers (all optional; tried in order Groq -> custom -> Gemini -> built-in)
+    groq_api_key: str | None = field(repr=False, default=None)
+    groq_model: str = "openai/gpt-oss-120b"
+    ai_api_key: str | None = field(repr=False, default=None)
+    ai_base_url: str = ""
+    ai_model: str = ""
+    ai_provider_name: str = "Custom"
     gemini_api_key: str | None = field(repr=False, default=None)
-    ai_model: str = "gemini-3.5-flash"
+    ai_model_gemini: str = "gemini-3.5-flash-lite"
 
     @property
     def is_production(self) -> bool:
@@ -85,6 +92,15 @@ def redact_url(url: str) -> str:
     creds, host = rest.rsplit("@", 1)
     user = creds.split(":", 1)[0]
     return f"{scheme}://{user}:***@{host}"
+
+
+def _secret(*names: str) -> str | None:
+    """First non-empty env var among `names`, with pasted whitespace removed."""
+    for n in names:
+        v = (os.environ.get(n) or "").strip()
+        if v:
+            return v
+    return None
 
 
 def load_settings() -> Settings:
@@ -131,8 +147,14 @@ def load_settings() -> Settings:
         lockout_minutes=_int("BLASTRADIUS_LOCKOUT_MINUTES", 15),
         demo_repo=os.environ.get("BLASTRADIUS_DEMO_REPO", "https://github.com/pallets/click"),
         sample_repo=os.environ.get("BLASTRADIUS_SAMPLE_REPO", ""),
-        gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
-        ai_model=os.environ.get("BLASTRADIUS_AI_MODEL", "gemini-3.5-flash"),
+        groq_api_key=_secret("GROQ_API_KEY"),
+        groq_model=_secret("GROQ_MODEL") or "openai/gpt-oss-120b",
+        ai_api_key=_secret("AI_API_KEY"),
+        ai_base_url=_secret("AI_BASE_URL") or "",
+        ai_model=_secret("AI_MODEL") or "",
+        ai_provider_name=_secret("AI_PROVIDER_NAME") or "Custom",
+        gemini_api_key=_secret("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+        ai_model_gemini=_secret("GEMINI_MODEL", "BLASTRADIUS_AI_MODEL") or "gemini-3.5-flash-lite",
     )
 
 

@@ -95,11 +95,14 @@ def test_layout_roundtrip(signup):
     assert s.get(f"/api/repos/{rid}/layout").json()["layout"] == snap
 
 
-def test_explain_unconfigured_returns_503(signup):
+def test_explain_without_ai_keys_uses_builtin_note(signup):
     s = signup()
     rid = _add_shop(s)
     r = s.post(f"/api/repos/{rid}/explain", json={"target": "calc_tax"})
-    assert r.status_code == 503
+    assert r.status_code == 200
+    d = r.json()
+    assert d["source"] == "built-in"
+    assert d["explanation"].startswith("SUMMARY:") and "TESTS FIRST:" in d["explanation"]
 
 
 def test_demo_is_read_only(make_client):
@@ -149,7 +152,8 @@ def test_health_and_meta(make_client):
     c = make_client()
     h = c.get("/health").json()
     assert h["status"] == "ok" and h["db"] == "up"
-    assert c.get("/api/meta").json()["ai"] is False
+    m = c.get("/api/meta").json()
+    assert m["ai"] is True and m["ai_provider"] == "built-in"   # button always available
 
 
 def test_unknown_api_route_is_json_404(make_client):

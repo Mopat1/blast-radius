@@ -87,5 +87,5 @@ export const api = {
   impact: (id: number, target: string) => request<Impact | Ambiguous>('GET', `/repos/${id}/impact?target=${enc(target)}`),
   hotspots: (id: number) => request<{ hotspots: Hotspot[] }>('GET', `/repos/${id}/hotspots`),
   explain: (id: number, target: string) =>
-    request<{ target: string; explanation: string }>('POST', `/repos/${id}/explain`, { target }),
+    request<{ target: string; explanation: string; source: string }>('POST', `/repos/${id}/explain`, { target }),
 };

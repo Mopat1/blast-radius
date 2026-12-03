@@ -23,6 +23,8 @@ services:
         sync: false
       - key: BLASTRADIUS_ALLOWED_HOSTS
         sync: false
+      - key: GROQ_API_KEY
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: BLASTRADIUS_DEMO_REPO

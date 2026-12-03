@@ -79,6 +79,7 @@ export interface Session {
 export interface Meta {
   version: string;
   ai: boolean;
+  ai_provider: string;
   demo: boolean;
   git_hosts: string[];
 }

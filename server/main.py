@@ -47,7 +47,7 @@ from .db import Repo, User, db_status, get_db, init_db
 from .security import BodySizeLimit, GlobalRateLimit, SecurityHeaders, configure_logging, limit, limiter
 from .sources import SourceError, validate_source
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 configure_logging()
 log = logging.getLogger("blastradius.api")
 
@@ -222,7 +222,7 @@ def health():
 
 @app.get("/api/meta")
 def meta():
-    return {"version": VERSION, "ai": ai.is_configured(), "demo": bool(settings.demo_repo),
+    return {"version": VERSION, **ai.status(), "demo": bool(settings.demo_repo),
             "git_hosts": settings.allowed_git_hosts}
 
 
@@ -431,8 +431,8 @@ def search(repo_id: int, q: Annotated[str, Query(min_length=1, max_length=100)],
 @app.post("/api/repos/{repo_id}/explain", dependencies=[Depends(user_limit("explain"))])
 def explain(repo_id: int, body: ExplainIn, user: User = Depends(current_user),
             db: Session = Depends(get_db)):
-    if not ai.is_configured():
-        raise HTTPException(503, "AI explanations are not configured on this server.")
+    """Reviewer note for a symbol's blast radius. Always answers: if no AI
+    provider is reachable, the note is written from the impact data."""
     repo = _owned(repo_id, user, db)
     _, engine = _loaded(repo)
     matches = engine.find(body.target)
@@ -441,11 +441,8 @@ def explain(repo_id: int, body: ExplainIn, user: User = Depends(current_user),
     if len(matches) > 1 and body.target not in matches:
         raise HTTPException(400, "Ambiguous name; pass the fully qualified symbol.")
     report = engine.blast_radius(matches[0], coupling=_coupling(repo)).to_dict()
-    try:
-        text = ai.explain_impact(report, cache_key=f"{repo.analysis.id}:{matches[0]}")
-    except ai.AIError as exc:
-        raise HTTPException(502, str(exc)) from None
-    return {"target": matches[0], "explanation": text}
+    text, source = ai.explain_impact(report, cache_key=f"{repo.analysis.id}:{matches[0]}")
+    return {"target": matches[0], "explanation": text, "source": source}
 
 
 @app.get("/api/repos/{repo_id}/layout")
