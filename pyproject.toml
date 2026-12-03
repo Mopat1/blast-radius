@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Shadaan" }]
-dependencies = ["networkx>=3.0", "click>=8.1"]
+dependencies = ["networkx>=3.0", "click>=8.5.1"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.4", "httpx>=0.27", "pip-audit>=2.7"]
