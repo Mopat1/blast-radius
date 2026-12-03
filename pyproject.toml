@@ -32,7 +32,7 @@ server = [
 blastradius = "blastradius.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["blastradius*"]
+include = ["blastradius*", "server*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
